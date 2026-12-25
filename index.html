@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>瓦割り一閃</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="瓦割り一閃">
+<meta name="theme-color" content="#d8432b">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap">
+<style>
+:root{color-scheme:light;--ink:#2a1210;--paper:#fff3d9;--red:#d8432b;--gold:#ffc83d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{margin:0;background:var(--red);color:var(--ink);font:700 16px/1.55 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+h1,h2,.num,button{font-family:"Dela Gothic One","Hiragino Sans",sans-serif;font-weight:400}
+canvas{position:fixed;top:0;left:0;width:100%;height:100%;touch-action:none}
+button{font-size:17px;min-height:50px;padding:8px 20px;border:3px solid var(--ink);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:0 4px 0 var(--ink);cursor:pointer}
+button:active{transform:translateY(4px);box-shadow:none}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.go{background:var(--gold);font-size:24px;min-height:64px}
+.screen{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;padding:20px 20px 24px;padding-top:calc(20px + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));pointer-events:none}
+.screen>*{pointer-events:auto}
+.box{width:100%;max-width:400px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="瓦割りの画面。手をつかんで振り上げ、振り下ろします"></canvas>
+
+<style>
+#title h1{margin:3vh 0 0;font-size:13.5vw;font-size:clamp(42px,13.5vw,68px);line-height:1.05;color:var(--paper);text-align:center;touch-action:none;text-shadow:0 4px 0 var(--ink);white-space:nowrap}
+#best{margin:12px 0 0;color:var(--paper);text-align:center;pointer-events:none}
+#title .box{margin-top:auto;display:grid;gap:12px;grid-template-columns:1fr 1fr}
+#title .go{grid-column:1/-1}
+#goal{margin-top:14px;display:flex;align-items:center;gap:10px;background:var(--paper);border:3px solid var(--ink);border-radius:12px;padding:6px 14px}
+#goal span{flex:1;line-height:1.3}
+#num{width:5.2em;height:52px;border:0;border-bottom:3px solid var(--ink);border-radius:0;background:transparent;color:var(--red);font:400 30px/1 "Dela Gothic One",sans-serif;text-align:right;user-select:text;-webkit-user-select:text}
+#num::placeholder{color:#8b6a5c;font-size:18px}
+#num:focus{outline:3px solid var(--red);outline-offset:3px}
+</style>
+<section class="screen" id="title">
+  <h1>瓦割り一閃</h1>
+  <p id="best">手刀ひとつ、何枚いける?</p>
+  <div class="box">
+    <button class="go" id="start">いざ、割る</button>
+  </div>
+</section>
+
+<style>
+#hud{align-items:stretch;padding:12px;padding-top:calc(12px + env(safe-area-inset-top,0px))}
+#hud>div:first-child{display:flex;justify-content:space-between;pointer-events:none}
+#hud button{pointer-events:auto;font-size:14px;min-height:44px;padding:4px 14px}
+#cnt{position:absolute;top:13%;left:0;right:0;text-align:center;color:var(--paper);font-size:25vw;font-size:clamp(76px,25vw,130px);line-height:1;pointer-events:none;-webkit-text-stroke:10px var(--ink);paint-order:stroke fill;font-variant-numeric:tabular-nums}
+#cnt small{font-size:.3em;margin-left:.15em;-webkit-text-stroke-width:7px}
+#msg{position:absolute;top:28%;top:calc(13% + clamp(84px,27vw,142px));left:0;right:0;text-align:center;font-size:20px;color:var(--paper);-webkit-text-stroke:5px var(--ink);paint-order:stroke fill;pointer-events:none}
+#hint{position:absolute;bottom:7%;left:16px;right:16px;text-align:center;pointer-events:none}
+#hint span{display:inline-block;background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:12px}
+</style>
+<section class="screen" id="hud" hidden>
+  <div><button id="back">やめる</button><button id="snd"></button></div>
+  <div id="cnt" class="num" hidden></div>
+  <div id="msg" class="num" aria-live="polite"></div>
+  <p id="hint"><span id="tip"></span></p>
+</section>
+
+<style>
+#result{justify-content:center;background:#2a121099}
+.card{background:var(--paper);border:4px solid var(--ink);border-radius:20px;padding:22px;text-align:center;max-height:100%;overflow-y:auto}
+.card h2{margin:0;font-size:32px;line-height:1.15}
+#rN{font-size:92px;line-height:1.05}#rN small{font-size:28px;margin-left:6px}
+#rTag{display:inline-block;background:var(--red);color:#fff;padding:3px 14px;border-radius:8px}
+.card p{margin:10px 0}
+.btns{display:grid;gap:12px;margin-top:18px}
+#none{justify-content:center;background:#2a121099}
+</style>
+<section class="screen" id="result" hidden><div class="box card">
+  <span id="rTag"></span>
+  <div id="rN" class="num"></div>
+  <h2 id="rT"></h2>
+  <p id="rS"></p>
+  <div class="btns"><button class="go" id="again">もう一度</button><button id="home">タイトルへ</button></div>
+</div></section>
+
+<script>
+"use strict";
+(function () {
+    /* 2台をつなぐ中継(ntfy.sh)。TOPIC は index.html と remote.html で同じにする */
+    const HUB = window.__HUB || 'https://ntfy.sh/', TOPIC = 'kawara-019aa11e7c8261133c4d';
+    function post(o, cb) {
+        try {
+            const x = new XMLHttpRequest();
+            x.open('POST', HUB + TOPIC);
+            x.timeout = 10000;
+            x.onload = () => cb && cb(x.status >= 200 && x.status < 300);
+            x.onerror = x.ontimeout = () => cb && cb(false);
+            x.send(JSON.stringify(o));
+        }
+        catch (e) {
+            if (cb)
+                cb(false);
+        }
+    }
+    function relay(fn, state) {
+        let es = null, last = 'all', opened = 0;
+        const open = () => {
+            if (es)
+                es.close();
+            opened = Date.now();
+            // 通信できない場所(プレビューなど)でもゲームは動かす
+            try {
+                es = new EventSource(HUB + TOPIC + '/sse?since=' + last);
+            }
+            catch (e) {
+                es = null;
+                if (state)
+                    setTimeout(() => state(false), 0);
+                return;
+            }
+            es.onopen = () => state && state(true);
+            es.onerror = () => { state && state(false); if (es && es.readyState === 2)
+                setTimeout(() => { if (!document.hidden)
+                    open(); }, 4000); };
+            es.onmessage = e => { try {
+                const m = JSON.parse(e.data);
+                if (m.event && m.event !== 'message')
+                    return;
+                last = m.id;
+                fn(JSON.parse(m.message));
+            }
+            catch (_) { } };
+        };
+        open();
+        const back = () => { if (!document.hidden && Date.now() - opened > 1500)
+            open(); };
+        document.addEventListener('visibilitychange', back);
+        addEventListener('pageshow', back);
+        addEventListener('online', back);
+    }
+    const $ = i => document.getElementById(i), cv = $('cv'), g = cv.getContext('2d');
+    const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const rnd = i => { const x = Math.sin(i * 127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
+    /* ---- 調整するならここ ---- */
+    const POWER = 1.5, CURVE = 2.5; // 枚数 = POWER × 速さ^CURVE(速さは1秒に画面の高さ何個ぶんか)
+    const GOLD = 8; // 金の瓦の硬さ
+    const CHANCE = .6; // 指定した枚数ぴったりになる確率
+    const RANKS = [[0, '指がいたい人'], [5, '道場の新入り'], [15, '朝稽古の常連'], [30, '板の間の星'], [60, '師範代'], [100, '瓦屋の天敵'], [200, '地底の手刀'], [350, '湖を割る者'], [600, 'マグマも避ける手'], [1000, '星を割る者']];
+    const STAGES = [[0, '道場', '#d8432b', '#ffe2a8'], [25, '床下', '#8a4a26', '#a9632f'], [70, '土の中', '#573427', '#7d5038'], [150, '地底湖', '#0f5c78', '#2b90a8'], [320, 'マグマ', '#b81f0c', '#ff8a1f'], [650, '宇宙', '#120f33', '#fff3d9']];
+    /* ---- 記録と、別の端末からの枚数指定 ---- */
+    const KEY = 'kawara-site-v1';
+    let best = 0, mute = false, goal = 0, done = '', kind = 0;
+    try {
+        const o = JSON.parse(localStorage.getItem(KEY));
+        if (o) {
+            best = o.best | 0;
+            mute = !!o.mute;
+            goal = o.goal | 0;
+            done = o.done || '';
+        }
+    }
+    catch (e) { }
+    const keep = () => { try {
+        localStorage.setItem(KEY, JSON.stringify({ best, mute, goal, done }));
+    }
+    catch (e) { } };
+    relay(m => {
+        if (m.k !== 'set' || m.at === done)
+            return;
+        goal = Math.max(0, Math.min(9999, m.n | 0));
+        done = m.at;
+        keep();
+        clearTimeout(ackT);
+        ackT = setTimeout(() => post({ k: 'got', at: done }), 150);
+    });
+    var ackT;
+    /* ---- 音 ---- */
+    let ac, noise, lastS = 0;
+    function wake() {
+        try {
+            ac !== null && ac !== void 0 ? ac : (ac = new (window.AudioContext || window.webkitAudioContext)());
+            if (ac.state !== 'running')
+                ac.resume();
+            if (!noise) {
+                noise = ac.createBuffer(1, ac.sampleRate * .3, ac.sampleRate);
+                const d = noise.getChannelData(0);
+                for (let i = 0; i < d.length; i++)
+                    d[i] = Math.random() * 2 - 1;
+            }
+        }
+        catch (e) { }
+    }
+    function hit(freq, vol, len, tone) {
+        if (mute || !ac || ac.state !== 'running')
+            return;
+        const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain();
+        s.buffer = noise;
+        f.type = 'bandpass';
+        f.frequency.value = freq;
+        f.Q.value = .8;
+        a.gain.setValueAtTime(vol, t);
+        a.gain.exponentialRampToValueAtTime(.001, t + len);
+        s.connect(f).connect(a).connect(ac.destination);
+        s.start(t);
+        s.stop(t + len);
+        const o = ac.createOscillator(), b = ac.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(tone, t);
+        o.frequency.exponentialRampToValueAtTime(tone * .5, t + len);
+        b.gain.setValueAtTime(vol * .5, t);
+        b.gain.exponentialRampToValueAtTime(.001, t + len);
+        o.connect(b).connect(ac.destination);
+        o.start(t);
+        o.stop(t + len);
+    }
+    const buzz = n => { var _a; try {
+        (_a = navigator.vibrate) === null || _a === void 0 ? void 0 : _a.call(navigator, n);
+    }
+    catch (e) { } };
+    /* ---- 画面 ---- */
+    let W = 1, H = 1, U = 1, base = 1, pitch = 1;
+    function size() {
+        const d = Math.min(2, devicePixelRatio || 1);
+        W = innerWidth;
+        H = innerHeight;
+        cv.width = W * d;
+        cv.height = H * d;
+        g.setTransform(d, 0, 0, d, 0, 0);
+        U = Math.min(W, H * .62);
+        base = H * .56;
+        pitch = U * .098;
+        if (mode !== 'chop' && mode !== 'end') {
+            hx = W / 2;
+            hy = rest();
+        }
+    }
+    const rest = () => mode === 'title' ? base - U * .02 : base - H * .12;
+    let guard = 0, chopGoal = 0, lucky = true, mode = 'title', hx = 0, hy = 0, depth = 0, cam = 0, N = 0, t0 = 0, T = 1, crit = false, broke = [], shards = [], shake = 0, crack = false, touching = false, stage = 0, stageT = -9, newBest = false, last = 0;
+    const now = () => performance.now() / 1000;
+    function show(id) { for (const s of ['title', 'hud', 'result'])
+        $(s).hidden = s !== id; }
+    function reset(m) {
+        mode = m;
+        lucky = Math.random() < CHANCE; // 1回の挑戦につき抽選は1度だけ
+        depth = cam = N = 0;
+        broke = [];
+        shards = [];
+        crack = touching = false;
+        stage = 0;
+        stageT = -9;
+        ptr = null;
+        hx = W / 2;
+        hy = rest();
+        $('cnt').hidden = true;
+        $('msg').textContent = '';
+        $('hint').hidden = false;
+        $('tip').textContent = '振り上げてから、すばやく振り下ろす';
+        show(m === 'title' ? 'title' : 'hud');
+    }
+    function chop(v) {
+        const off = Math.abs(hx - W / 2) / U;
+        crit = off < .035;
+        let n = POWER * Math.pow(v, CURVE) * (crit ? 1.2 : 1) * (1 - Math.min(.5, off));
+        if (kind)
+            n /= GOLD;
+        const aim = lucky ? goal : 0;
+        n = aim || Math.min(9999, Math.floor(n)); // 当たりなら指定枚数、外れなら速さで決まる
+        if (n < 1) {
+            touch(v);
+            return;
+        }
+        chopGoal = aim;
+        N = n;
+        T = Math.min(n > 1000 ? 8 : 5, .55 + .36 * Math.sqrt(n));
+        t0 = now();
+        mode = 'chop';
+        ptr = null;
+        hy = base;
+        $('hint').hidden = true;
+        $('cnt').hidden = false;
+        $('msg').textContent = crit ? '会心の一撃' : '';
+        shake = 1;
+    }
+    function touch(v) { if (!touching && v > .25) {
+        hit(900, .25, .09, 240);
+        $('msg').textContent = 'コツン… もっと速く';
+        buzz(10);
+    } touching = true; }
+    function smash(i, t) {
+        broke[i] = t;
+        const y = i * pitch, k = N > 120 ? 2 : 5;
+        if (shards.length < 260 && !calm)
+            for (let j = 0; j < k; j++)
+                shards.push({ x: (Math.random() - .5) * U * .3, y, vx: (Math.random() - .5) * U * 2.4, vy: -U * (.3 + Math.random() * 1.3), r: U * (.008 + Math.random() * .017), a: Math.random() * 6, t });
+        if (t - lastS > .04) {
+            lastS = t;
+            hit(kind ? 3800 : 2100 + Math.random() * 900, .4, .13, (kind ? 620 : 260) + Math.min(260, i * 4));
+            buzz(12);
+        }
+    }
+    function finish() {
+        mode = 'end';
+        crack = true;
+        hit(500, .55, .3, 110);
+        shake = .6;
+        const fixed = chopGoal;
+        newBest = !fixed && N > best;
+        if (newBest) {
+            best = N;
+            keep();
+        }
+        setTimeout(() => {
+            if (mode !== 'end')
+                return;
+            $('rTag').textContent = newBest ? '自己ベスト更新' : '結果';
+            $('rN').textContent = N;
+            const s = document.createElement('small');
+            s.textContent = '枚';
+            $('rN').appendChild(s);
+            const p = N * (kind ? GOLD : 1);
+            $('rT').textContent = RANKS.filter(x => p >= x[0]).pop()[1];
+            const nx = RANKS.find(x => p < x[0]);
+            $('rS').textContent = `${STAGES[stage][1]}まで到達。` + (nx ? `次の称号まであと${Math.ceil(nx[0] / (kind ? GOLD : 1)) - N}枚。` : 'これ以上の称号はありません。');
+            show('result');
+            $('result').style.visibility = 'visible';
+            guard = performance.now() + 350;
+        }, 1000);
+    }
+    /* ---- 指の動き ---- */
+    let ptr = null, tr = [];
+    const down = e => {
+        wake();
+        if (mode === 'chop') {
+            if (now() - t0 > .3)
+                t0 = -99;
+            return;
+        }
+        if (mode !== 'ready')
+            return;
+        try {
+            cv.setPointerCapture(e.pointerId);
+        }
+        catch (_) { }
+        ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        tr = [{ y: e.clientY, t: e.timeStamp }];
+    };
+    const speed = () => {
+        let m = 0;
+        const z = tr[tr.length - 1];
+        for (let i = 0; i < tr.length; i++)
+            for (let j = i + 1; j < tr.length; j++) {
+                const d = tr[j].t - tr[i].t;
+                if (z.t - tr[i].t <= 90 && d >= 12)
+                    m = Math.max(m, (tr[j].y - tr[i].y) / d * 1000 / H);
+            }
+        return m;
+    };
+    const move = e => {
+        var _a;
+        if (!ptr || e.pointerId !== ptr.id || mode !== 'ready')
+            return;
+        const list = ((_a = e.getCoalescedEvents) === null || _a === void 0 ? void 0 : _a.call(e)) || [];
+        for (const p of list.length ? list : [e]) {
+            hx = Math.max(W * .15, Math.min(W * .85, hx + p.clientX - ptr.x));
+            hy = Math.max(U * .3, hy + p.clientY - ptr.y);
+            ptr.x = p.clientX;
+            ptr.y = p.clientY;
+            tr.push({ y: p.clientY, t: p.timeStamp });
+            if (tr.length > 40)
+                tr.shift();
+            if (hy >= base) {
+                hy = base;
+                chop(speed());
+                if (mode !== 'ready')
+                    return;
+            }
+            else if (hy < base - U * .06 && touching) {
+                touching = false;
+                $('msg').textContent = '';
+            }
+        }
+    };
+    const up = e => {
+        if (!ptr || e.pointerId !== ptr.id)
+            return;
+        const z = tr[tr.length - 1];
+        if (mode === 'ready' && e.type === 'pointerup' && e.timeStamp - z.t < 60 && hy < base) {
+            const v = speed();
+            if (tr.length > 1 && z.y > tr[Math.max(0, tr.length - 3)].y && v > .9) {
+                hy = base;
+                chop(v);
+            }
+        }
+        ptr = null;
+    };
+    if (window.PointerEvent) {
+        cv.addEventListener('pointerdown', down);
+        cv.addEventListener('pointermove', move);
+        cv.addEventListener('pointerup', up);
+        cv.addEventListener('pointercancel', up);
+    }
+    else {
+        const wrap = (f, type) => e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) {
+            const c = e.changedTouches[i];
+            f({ type, pointerId: c.identifier, clientX: c.clientX, clientY: c.clientY, timeStamp: performance.now() });
+        } };
+        const o = { passive: false };
+        cv.addEventListener('touchstart', wrap(down, 'pointerdown'), o);
+        cv.addEventListener('touchmove', wrap(move, 'pointermove'), o);
+        cv.addEventListener('touchend', wrap(up, 'pointerup'), o);
+        cv.addEventListener('touchcancel', wrap(up, 'pointercancel'), o);
+        let md = false;
+        cv.addEventListener('mousedown', e => { md = true; down({ type: 'pointerdown', pointerId: -1, clientX: e.clientX, clientY: e.clientY, timeStamp: performance.now() }); });
+        addEventListener('mousemove', e => { if (md)
+            move({ pointerId: -1, clientX: e.clientX, clientY: e.clientY, timeStamp: performance.now() }); });
+        addEventListener('mouseup', e => { if (md)
+            up({ type: 'pointerup', pointerId: -1, timeStamp: performance.now() }); md = false; });
+    }
+    document.addEventListener('touchmove', e => { if (e.cancelable)
+        e.preventDefault(); }, { passive: false });
+    /* ---- 絵 ---- */
+    function rr(p, x, y, w, h, q) { p.moveTo(x + q, y); p.lineTo(x + w - q, y); p.arc(x + w - q, y + q, q, -Math.PI / 2, 0); p.lineTo(x + w, y + h - q); p.arc(x + w - q, y + h - q, q, 0, Math.PI / 2); p.lineTo(x + q, y + h); p.arc(x + q, y + h - q, q, Math.PI / 2, Math.PI); p.lineTo(x, y + q); p.arc(x + q, y + q, q, Math.PI, Math.PI * 1.5); p.closePath(); }
+    const mix = (a, b, p) => { const f = (c, i) => parseInt(c.slice(i, i + 2), 16); return `rgb(${[1, 3, 5].map(i => Math.round(f(a, i) + (f(b, i) - f(a, i)) * p)).join()})`; };
+    function tilePath(side) {
+        const a = U * .42, s = U * .1, h = U * .078, p = new Path2D();
+        if (!side) {
+            p.moveTo(-a, s);
+            p.quadraticCurveTo(0, -s, a, s);
+            p.lineTo(a * .95, s + h);
+            p.quadraticCurveTo(0, h - s * .86, -a * .95, s + h);
+            p.closePath();
+            return p;
+        }
+        const z = [[0, 0], [.016, .2], [-.014, .42], [.012, .62], [-.01, .82], [0, 1]];
+        p.moveTo(side * a, s);
+        p.quadraticCurveTo(side * a / 2, 0, 0, 0);
+        for (const q of z)
+            p.lineTo(q[0] * U, q[1] * h);
+        p.quadraticCurveTo(side * a / 2, h, side * a * .95, s + h);
+        p.closePath();
+        return p;
+    }
+    function tile(y, side, deep) {
+        const p = tilePath(side), a = U * .42;
+        if (kind) {
+            const l = g.createLinearGradient(-a, 0, a, 0);
+            [['0', '#b8690a'], ['.3', '#f2ae1c'], ['.47', '#fff3a6'], ['.62', '#f7bd2c'], ['1', '#a85a06']].forEach(c => l.addColorStop(+c[0], c[1]));
+            g.fillStyle = l;
+        }
+        else
+            g.fillStyle = '#56657a';
+        g.fill(p);
+        g.lineWidth = Math.max(2, U * .009);
+        g.lineJoin = 'round';
+        g.strokeStyle = '#2a1210';
+        g.stroke(p);
+        g.beginPath();
+        const s = U * .1, o = U * .017; // 上面のつや
+        if (side) {
+            g.moveTo(side * a * .86, s * .74 + o);
+            g.quadraticCurveTo(side * a * .45, o, side * U * .03, o);
+        }
+        else {
+            g.moveTo(-a * .86, s * .74 + o);
+            g.quadraticCurveTo(0, -s * .72 + o, a * .86, s * .74 + o);
+        }
+        g.lineWidth = U * .009;
+        g.lineCap = 'round';
+        g.strokeStyle = kind ? '#fffbe0' : '#93a5bb';
+        g.stroke();
+    }
+    function hand() {
+        g.save();
+        g.translate(hx, hy);
+        const u = U * .52;
+        g.scale(u, u);
+        g.rotate(mode === 'ready' ? Math.max(0, (base - hy) / H) * .5 : 0);
+        const ink = '#2a1210', skin = '#ffd0a1', L = .03;
+        // 道着の袖
+        g.beginPath();
+        g.moveTo(.4, -.47);
+        g.lineTo(2.6, -1.35);
+        g.lineTo(2.6, -.45);
+        g.lineTo(.46, .03);
+        g.closePath();
+        g.fillStyle = '#fffaf0';
+        g.strokeStyle = ink;
+        g.lineWidth = L;
+        g.lineJoin = 'round';
+        // 手首
+        const wr = new Path2D();
+        rr(wr, .1, -.4, .5, .34, .08);
+        const f = [[-.44, -.42, .7], [-.52, -.315, .8], [-.49, -.21, .78], [-.4, -.105, .7]], sh = [wr];
+        for (const q of f) {
+            const p = new Path2D();
+            rr(p, q[0], q[1], q[2], .112, .056);
+            sh.push(p);
+        }
+        const palm = new Path2D();
+        rr(palm, -.1, -.43, .46, .43, .13);
+        sh.push(palm);
+        const th = new Path2D();
+        th.moveTo(.24, -.38);
+        th.quadraticCurveTo(.1, -.56, -.1, -.53);
+        th.quadraticCurveTo(-.19, -.5, -.12, -.44);
+        th.quadraticCurveTo(0, -.42, .06, -.34);
+        th.closePath();
+        sh.push(th);
+        const sl = new Path2D();
+        sl.moveTo(.4, -.47);
+        sl.lineTo(2.6, -1.35);
+        sl.lineTo(2.6, -.45);
+        sl.lineTo(.46, .03);
+        sl.closePath();
+        g.lineWidth = L * 2;
+        sh.forEach(p => g.stroke(p));
+        g.fillStyle = skin;
+        sh.forEach(p => g.fill(p));
+        g.lineWidth = .02;
+        g.lineCap = 'round';
+        g.beginPath();
+        for (const y of [-.312, -.207, -.103]) {
+            g.moveTo(-.38, y);
+            g.lineTo(.02, y);
+        }
+        g.moveTo(-.1, -.435);
+        g.quadraticCurveTo(.02, -.42, .07, -.33);
+        g.stroke();
+        g.fillStyle = '#fffaf0';
+        g.fill(sl);
+        g.lineWidth = L;
+        g.stroke(sl);
+        g.beginPath();
+        g.moveTo(.5, -.51);
+        g.lineTo(.56, .008);
+        g.moveTo(1, -.56);
+        g.quadraticCurveTo(.86, -.42, .92, -.28);
+        g.lineWidth = .018;
+        g.stroke();
+        g.restore();
+    }
+    function back(t) {
+        const p = depth * (kind ? GOLD : 1);
+        let i = 0;
+        while (i < STAGES.length - 1 && p >= STAGES[i + 1][0])
+            i++;
+        if (i !== stage) {
+            stage = i;
+            stageT = t;
+            if (mode === 'chop')
+                $('msg').textContent = STAGES[i][1];
+        }
+        const q = calm ? 1 : Math.min(1, (t - stageT) / .45), pr = STAGES[Math.max(0, i - 1)];
+        g.fillStyle = i ? mix(pr[2], STAGES[i][2], q) : STAGES[0][2];
+        g.fillRect(-30, -30, W + 60, H + 60);
+        if (cam < H * 3) { // 朝日
+            const y = base - U * .2 - cam;
+            g.fillStyle = STAGES[0][3];
+            g.beginPath();
+            g.arc(W / 2, y, U * .46, 0, 7);
+            g.fill();
+            g.fillStyle = '#8a2517';
+            g.fillRect(-30, base + U * .3 - cam, W + 60, H * 3) // 床
+            ;
+            if (i) {
+                g.fillStyle = mix(pr[2], STAGES[i][2], q);
+                g.globalAlpha = q;
+                g.fillRect(-30, -30, W + 60, H + 60);
+                g.globalAlpha = 1;
+            }
+        }
+        if (i) {
+            g.fillStyle = g.strokeStyle = STAGES[i][3];
+            g.globalAlpha = q * .8;
+            const sp = H * 1.3;
+            for (let k = 0; k < 38; k++) {
+                const y = (((rnd(k) * sp - cam * (.35 + rnd(k + 90) * .4)) % sp) + sp) % sp - H * .15, x = rnd(k + 40) * W, r = U * (i === 5 ? .004 + .008 * rnd(k + 7) : .012 + .05 * rnd(k + 7));
+                g.beginPath();
+                if (i === 1) {
+                    g.fillRect(x - U * .12, y, U * .24, U * .02);
+                }
+                else if (i === 2) {
+                    g.ellipse(x, y, r * 1.3, r * .8, rnd(k) * 3, 0, 7);
+                    g.fill();
+                }
+                else if (i === 3) {
+                    g.arc(x, y, r * .6, 0, 7);
+                    g.lineWidth = 2;
+                    g.stroke();
+                }
+                else {
+                    g.arc(x, y, r, 0, 7);
+                    g.fill();
+                }
+            }
+            g.globalAlpha = 1;
+        }
+    }
+    function frame() {
+        var _a;
+        requestAnimationFrame(frame);
+        const t = now(), dt = Math.min(.04, t - last);
+        last = t;
+        if (mode === 'chop') {
+            const p = Math.min(1, (t - t0) / T), was = Math.floor(depth);
+            depth = N * (1 - Math.pow(1 - p, 2.6));
+            if (p >= 1)
+                depth = N;
+            const n = p >= 1 ? N : Math.min(N, Math.floor(depth) + 1);
+            for (let i = broke.length; i < n; i++)
+                smash(i, t);
+            if (((_a = $('cnt').firstChild) === null || _a === void 0 ? void 0 : _a.data) !== String(n)) {
+                $('cnt').textContent = n;
+                const s = document.createElement('small');
+                s.textContent = '枚';
+                $('cnt').appendChild(s);
+            }
+            cam = depth * pitch;
+            shake = Math.max(shake, .25 * (1 - p));
+            if (p >= 1)
+                finish();
+        }
+        shake *= Math.pow(.02, dt);
+        const k = calm ? 0 : shake * U * .03;
+        g.save();
+        g.translate((Math.random() - .5) * k, (Math.random() - .5) * k);
+        back(t);
+        const lo = Math.ceil((H - base + cam) / pitch) + 1, hi = Math.max(broke.length, 0);
+        for (let i = lo; i >= hi; i--) {
+            g.save();
+            g.translate(W / 2, base + i * pitch - cam);
+            tile(0, 0);
+            if (crack && i === hi) {
+                g.strokeStyle = '#2a1210';
+                g.lineWidth = U * .008;
+                g.beginPath();
+                g.moveTo(0, 0);
+                g.lineTo(U * .015, U * .025);
+                g.lineTo(-U * .01, U * .045);
+                g.lineTo(U * .03, U * .06);
+                g.stroke();
+            }
+            g.restore();
+        }
+        for (let i = hi - 1; i >= 0; i--) {
+            const a = t - broke[i];
+            if (a > 1.1)
+                break;
+            const sy = base + i * pitch - cam;
+            if (sy < -U * .6)
+                break;
+            for (const s of [-1, 1]) {
+                g.save();
+                g.globalAlpha = Math.min(1, (1.1 - a) * 2.5);
+                g.translate(W / 2 + s * U * (.02 + a * .9), base + i * pitch - cam + U * (-.25 * a + 1.5 * a * a));
+                g.rotate(s * a * 1.5);
+                tile(0, s);
+                g.restore();
+            }
+        }
+        hand();
+        shards = shards.filter(s => t - s.t < .9);
+        for (const s of shards) {
+            s.vy += U * 5 * dt;
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            g.save();
+            g.translate(W / 2 + s.x, base + s.y - cam);
+            g.rotate(s.a + t * 6);
+            g.fillStyle = kind ? '#ffd84d' : '#8496ac';
+            g.strokeStyle = '#2a1210';
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(-s.r, -s.r * .6);
+            g.lineTo(s.r, -s.r * .2);
+            g.lineTo(0, s.r);
+            g.closePath();
+            g.fill();
+            g.stroke();
+            g.restore();
+        }
+        g.restore();
+    }
+    /* ---- ボタン ---- */
+    const on = (i, f) => $(i).addEventListener('click', () => { if ((i === 'again' || i === 'home') && performance.now() < guard)
+        return; wake(); f(); });
+    on('start', () => reset('ready'));
+    on('again', () => reset('ready'));
+    on('home', () => reset('title'));
+    on('back', () => reset('title'));
+    const sl = () => $('snd').textContent = mute ? '音 切' : '音 入';
+    on('snd', () => { mute = !mute; keep(); sl(); });
+    sl();
+    document.addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('resize', size);
+    size();
+    reset('title');
+    last = now();
+    frame();
+})();
+</script>
+</body>
+</html>

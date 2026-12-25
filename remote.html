@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>枚数リモコン</title><meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="枚数リモコン">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#fff3d9;color:#2a1210;font:700 17px/1.6 "Hiragino Sans",sans-serif;padding:32px 20px;padding-top:calc(32px + env(safe-area-inset-top,0px))}
+main{max-width:420px;margin:0 auto}h1{font-size:32px;line-height:1.2;margin:0 0 20px}label{display:block}
+#num{display:block;width:100%;height:96px;margin:8px 0 16px;padding:0 16px;border:3px solid #2a1210;border-radius:14px;background:#fff;color:#c22f18;font:700 56px/1 "Hiragino Sans",sans-serif;text-align:center;-webkit-appearance:none}
+button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid #2a1210;border-radius:12px;background:#fff;color:#2a1210;font:700 18px "Hiragino Sans",sans-serif}
+#go{background:#ffc83d;min-height:68px;font-size:24px}button:active{opacity:.7}:focus{outline:3px solid #c22f18;outline-offset:2px}
+#stat{min-height:3.2em;margin:4px 0 12px}small{font-size:14px;font-weight:400}
+</style></head><body><main>
+<h1>枚数リモコン</h1>
+<form id="f"><label for="num">次に割る枚数</label><input id="num" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+<button id="go" type="submit">送る</button><button id="clear" type="button">指定をやめる</button></form>
+<p id="stat" aria-live="polite">つないでいます…</p>
+<small>変えるまで、毎回60%の確率でその枚数になります。外れた回は振る速さで決まります。</small>
+</main>
+<script>
+"use strict";
+(function () {
+    /* 2台をつなぐ中継(ntfy.sh)。TOPIC は index.html と remote.html で同じにする */
+    const HUB = window.__HUB || 'https://ntfy.sh/', TOPIC = 'kawara-019aa11e7c8261133c4d';
+    function post(o, cb) {
+        try {
+            const x = new XMLHttpRequest();
+            x.open('POST', HUB + TOPIC);
+            x.timeout = 10000;
+            x.onload = () => cb && cb(x.status >= 200 && x.status < 300);
+            x.onerror = x.ontimeout = () => cb && cb(false);
+            x.send(JSON.stringify(o));
+        }
+        catch (e) {
+            if (cb)
+                cb(false);
+        }
+    }
+    function relay(fn, state) {
+        let es = null, last = 'all', opened = 0;
+        const open = () => {
+            if (es)
+                es.close();
+            opened = Date.now();
+            // 通信できない場所(プレビューなど)でもゲームは動かす
+            try {
+                es = new EventSource(HUB + TOPIC + '/sse?since=' + last);
+            }
+            catch (e) {
+                es = null;
+                if (state)
+                    setTimeout(() => state(false), 0);
+                return;
+            }
+            es.onopen = () => state && state(true);
+            es.onerror = () => { state && state(false); if (es && es.readyState === 2)
+                setTimeout(() => { if (!document.hidden)
+                    open(); }, 4000); };
+            es.onmessage = e => { try {
+                const m = JSON.parse(e.data);
+                if (m.event && m.event !== 'message')
+                    return;
+                last = m.id;
+                fn(JSON.parse(m.message));
+            }
+            catch (_) { } };
+        };
+        open();
+        const back = () => { if (!document.hidden && Date.now() - opened > 1500)
+            open(); };
+        document.addEventListener('visibilitychange', back);
+        addEventListener('pageshow', back);
+        addEventListener('online', back);
+    }
+    const $ = i => document.getElementById(i), num = $('num'), st = m => { $('stat').textContent = m; };
+    let mine = '', n = 0, live = false, seen = false, wait = 0;
+    const label = v => v ? v + '枚' : '指定なし';
+    relay(m => {
+        if (m.k === 'set') {
+            seen = true;
+            if (!mine) {
+                n = m.n | 0;
+                st('今の指定は' + label(n) + 'です。');
+            }
+        }
+        if (m.k === 'got' && mine && m.at === mine) {
+            clearTimeout(wait);
+            st('ゲームの端末に届きました(' + label(n) + ')。');
+        }
+    }, ok => { live = ok; if (!mine && !seen)
+        st(ok ? 'つながりました。枚数を入れて送ってください。' : 'つながりません。電波を確かめてください。'); });
+    function send(v) {
+        n = v;
+        mine = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        const id = mine;
+        st('送っています…');
+        clearTimeout(wait);
+        post({ k: 'set', n: v, at: id }, ok => {
+            if (id !== mine)
+                return;
+            if (!ok) {
+                st('送れませんでした。もう一度押してください。');
+                return;
+            }
+            if ($('stat').textContent === '送っています…')
+                st('送りました。ゲームの端末を待っています…');
+            wait = setTimeout(() => { if (id === mine && $('stat').textContent.indexOf('届きました') < 0)
+                st('まだ届いていません。ゲームの端末でゲームを開いてください。開けば届きます。'); }, 12000);
+        });
+    }
+    num.addEventListener('input', () => { num.value = num.value.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[^0-9]/g, ''); });
+    $('f').addEventListener('submit', e => { e.preventDefault(); const v = +num.value || 0; if (!v) {
+        st('1〜9999の数字を入れてください。');
+        num.focus();
+        return;
+    } num.blur(); send(v); });
+    $('clear').addEventListener('click', () => { num.value = ''; send(0); });
+})();
+</script>
+</body></html>
