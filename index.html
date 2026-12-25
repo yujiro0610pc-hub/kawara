@@ -223,7 +223,16 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
     /* ---- 調整するならここ ---- */
     const POWER = 1.5, CURVE = 2.5; // 枚数 = POWER × 速さ^CURVE(速さは1秒に画面の高さ何個ぶんか)
     const GOLD = 8; // 金の瓦の硬さ
-    const CHANCE = .6; // 指定した枚数ぴったりになる確率
+    const EXACT = .60, OFF1 = .30, OFF2 = .05; // ぴったり / 1枚ずれ / 2枚ずれ。残り5%は手の勢い
+    function aimFor(g, d, up) {
+        if (!g)
+            return 0;
+        const off = d < EXACT ? 0 : d < EXACT + OFF1 ? 1 : d < EXACT + OFF1 + OFF2 ? 2 : -1;
+        if (off < 0)
+            return 0;
+        const n = up ? g + off : g - off;
+        return n < 1 ? g + off : n > 9999 ? g - off : n;
+    }
     const RANKS = [[0, '指がいたい人'], [5, '道場の新入り'], [15, '朝稽古の常連'], [30, '板の間の星'], [60, '師範代'], [100, '瓦屋の天敵'], [200, '地底の手刀'], [350, '湖を割る者'], [600, 'マグマも避ける手'], [1000, '星を割る者']];
     const STAGES = [[0, '道場', '#d8432b', '#ffe2a8'], [25, '床下', '#8a4a26', '#a9632f'], [70, '土の中', '#573427', '#7d5038'], [150, '地底湖', '#0f5c78', '#2b90a8'], [320, 'マグマ', '#b81f0c', '#ff8a1f'], [650, '宇宙', '#120f33', '#fff3d9']];
     /* ---- 記録と、別の端末からの枚数指定 ---- */
@@ -249,14 +258,14 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         if (when(m.at) < when(done))
             return;
         if (m.at === done) {
-            post({ k: 'got', at: done });
+            post({ k: 'got', at: done, u: goal ? 0 : 1 });
             return;
         }
         goal = Math.max(0, Math.min(9999, m.n | 0));
         done = m.at;
         keep();
         clearTimeout(ackT);
-        ackT = setTimeout(() => post({ k: 'got', at: done }), 100);
+        ackT = setTimeout(() => post({ k: 'got', at: done, u: goal ? 0 : 1 }), 100);
     });
     var ackT;
     /* ---- 音 ---- */
@@ -320,13 +329,14 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         }
     }
     const rest = () => mode === 'title' ? base - U * .02 : base - H * .12;
-    let guard = 0, chopGoal = 0, lucky = true, mode = 'title', hx = 0, hy = 0, depth = 0, cam = 0, N = 0, t0 = 0, T = 1, crit = false, broke = [], shards = [], shake = 0, crack = false, touching = false, stage = 0, stageT = -9, newBest = false, last = 0;
+    let guard = 0, chopGoal = 0, draw = 0, more = true, mode = 'title', hx = 0, hy = 0, depth = 0, cam = 0, N = 0, t0 = 0, T = 1, crit = false, broke = [], shards = [], shake = 0, crack = false, touching = false, stage = 0, stageT = -9, newBest = false, last = 0;
     const now = () => performance.now() / 1000;
     function show(id) { for (const s of ['title', 'hud', 'result'])
         $(s).hidden = s !== id; }
     function reset(m) {
         mode = m;
-        lucky = Math.random() < CHANCE; // 1回の挑戦につき抽選は1度だけ
+        draw = Math.random();
+        more = Math.random() < .5; // 1回の挑戦につき抽選は1度だけ
         depth = cam = N = 0;
         broke = [];
         shards = [];
@@ -348,13 +358,18 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         let n = POWER * Math.pow(v, CURVE) * (crit ? 1.2 : 1) * (1 - Math.min(.5, off));
         if (kind)
             n /= GOLD;
-        const aim = lucky ? goal : 0;
-        n = aim || Math.min(9999, Math.floor(n)); // 当たりなら指定枚数、外れなら速さで決まる
+        const aim = aimFor(goal, draw, more);
+        n = aim || Math.min(9999, Math.floor(n)); // 抽選の結果。0なら手の勢いで決まる
         if (n < 1) {
             touch(v);
             return;
         }
         chopGoal = aim;
+        if (goal) {
+            goal = 0;
+            keep();
+            post({ k: 'got', at: done, u: 1 });
+        } // 指定は1回で使い切る
         N = n;
         T = Math.min(n > 1000 ? 8 : 5, .55 + .36 * Math.sqrt(n));
         t0 = now();

@@ -16,7 +16,7 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
 <form id="f"><label for="num">次に割る枚数</label><input id="num" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
 <button id="go" type="submit">送る</button><button id="clear" type="button">指定をやめる</button></form>
 <p id="stat" aria-live="polite">つないでいます…</p>
-<small>変えるまで、毎回60%の確率でその枚数になります。外れた回は振る速さで決まります。</small>
+<small>1回割るごとに使い切ります。次も指定するときは、もう一度送ってください。<br>ぴったり60%、1枚ずれ30%、2枚ずれ5%、手の勢い5%。</small>
 </main>
 <script>
 "use strict";
@@ -148,16 +148,24 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
     }
     const when = at => +String(at).split('-')[0] || 0;
     const $ = i => document.getElementById(i), num = $('num'), st = m => { $('stat').textContent = m; };
-    let mine = '', n = 0, wait = 0;
+    let mine = '', n = 0, wait = 0, used = false;
     const label = v => v ? v + '枚' : '指定なし';
     const post = relay('got', m => {
-        if (mine && m.at === mine) {
-            clearTimeout(wait);
-            st('ゲームの端末に届きました(' + label(n) + ')。');
+        if (!mine || m.at !== mine || used)
+            return;
+        clearTimeout(wait);
+        if (n && m.u) {
+            used = true;
+            if (+num.value === n)
+                num.value = '';
+            st('割りました。次の枚数を入れて送ってください。');
         }
+        else
+            st('ゲームの端末に届きました(' + label(n) + ')。');
     }, ok => { if (!mine)
         st(ok ? 'つながりました。枚数を入れて送ってください。' : 'つないでいます…'); });
     function send(v) {
+        used = false;
         n = v;
         mine = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
         const id = mine;
@@ -167,13 +175,13 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
             if (id !== mine)
                 return;
             if (!ok) {
-                if ($('stat').textContent.indexOf('届きました') < 0)
+                if ($('stat').textContent === '送っています…')
                     st('送れませんでした。もう一度押してください。');
                 return;
             }
             if ($('stat').textContent === '送っています…')
                 st('送りました。ゲームの端末を待っています…');
-            wait = setTimeout(() => { if (id === mine && $('stat').textContent.indexOf('届きました') < 0)
+            wait = setTimeout(() => { if (id === mine && $('stat').textContent.indexOf('待っています') >= 0)
                 st('まだ届いていません。ゲームの端末でゲームを開いてください。開けば届きます。'); }, 8000);
         });
     }
