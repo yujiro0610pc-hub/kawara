@@ -91,58 +91,132 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
 <script>
 "use strict";
 (function () {
-    /* 2台をつなぐ中継(ntfy.sh)。TOPIC は index.html と remote.html で同じにする */
-    const HUB = window.__HUB || 'https://ntfy.sh/', TOPIC = 'kawara-019aa11e7c8261133c4d';
-    function post(o, cb) {
-        try {
-            const x = new XMLHttpRequest();
-            x.open('POST', HUB + TOPIC);
-            x.timeout = 10000;
-            x.onload = () => cb && cb(x.status >= 200 && x.status < 300);
-            x.onerror = x.ontimeout = () => cb && cb(false);
-            x.send(JSON.stringify(o));
-        }
-        catch (e) {
-            if (cb)
-                cb(false);
-        }
-    }
-    function relay(fn, state) {
-        let es = null, last = 'all', opened = 0;
-        const open = () => {
-            if (es)
-                es.close();
-            opened = Date.now();
-            // 通信できない場所(プレビューなど)でもゲームは動かす
+    /* 2台をつなぐ中継(公開MQTTサーバー)。片方が止まっても届くよう2か所を同時に使う。
+       TOPIC は index.html と remote.html で同じにする */
+    const HUBS = window.__HUBS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], TOPIC = 'kawara4d8bc1f12936f3eabc998a12';
+    function relay(listen, fn, state) {
+        const U = s => { const e = unescape(encodeURIComponent(s)), a = []; for (let i = 0; i < e.length; i++)
+            a.push(e.charCodeAt(i)); return a; };
+        const S = s => { const b = U(s); return [b.length >> 8, b.length & 255].concat(b); };
+        const pack = (t, b) => { const h = [t]; let n = b.length; do {
+            let d = n % 128;
+            n = n >> 7;
+            if (n)
+                d |= 128;
+            h.push(d);
+        } while (n); return new Uint8Array(h.concat(b)); };
+        const links = HUBS.map(url => ({ url, ws: null, up: false, buf: [], id: 1, out: null, wait: {}, born: 0, t: 0, ping: 0 }));
+        const tell = () => state && state(links.some(l => l.up));
+        const push = l => {
+            if (!l.up || !l.out)
+                return;
+            const id = l.id = l.id % 60000 + 1, o = l.out;
+            l.wait[id] = o;
             try {
-                es = new EventSource(HUB + TOPIC + '/sse?since=' + last);
+                l.ws.send(pack(0x33, S(TOPIC + '/' + o.k).concat([id >> 8, id & 255], U(o.text))));
+            }
+            catch (e) { }
+        };
+        const got = (l, t, b) => {
+            const k = t >> 4;
+            if (k === 2 && b[1] === 0) {
+                l.up = true;
+                l.ws.send(pack(0x82, [0, 1].concat(S(TOPIC + '/' + listen), [0])));
+                tell();
+                push(l);
+            }
+            else if (k === 4) {
+                const o = l.wait[b[0] * 256 + b[1]];
+                if (o) {
+                    if (l.out === o)
+                        l.out = null;
+                    if (o.cb && !o.ok) {
+                        o.ok = true;
+                        o.cb(true);
+                    }
+                }
+            }
+            else if (k === 3) {
+                let p = 2 + b[0] * 256 + b[1];
+                if (t & 6)
+                    p += 2;
+                let s = '';
+                for (; p < b.length; p++)
+                    s += String.fromCharCode(b[p]);
+                try {
+                    fn(JSON.parse(decodeURIComponent(escape(s))));
+                }
+                catch (e) { }
+            }
+        };
+        const open = l => {
+            clearTimeout(l.t);
+            clearInterval(l.ping);
+            if (l.ws) {
+                l.ws.onclose = l.ws.onmessage = l.ws.onopen = null;
+                try {
+                    l.ws.close();
+                }
+                catch (e) { }
+            }
+            l.up = false;
+            l.buf = [];
+            l.wait = {};
+            l.born = Date.now();
+            const again = () => { l.up = false; clearInterval(l.ping); tell(); clearTimeout(l.t); l.t = setTimeout(() => { if (!document.hidden)
+                open(l); }, 3000); };
+            try {
+                l.ws = new WebSocket(l.url, 'mqtt');
             }
             catch (e) {
-                es = null;
-                if (state)
-                    setTimeout(() => state(false), 0);
+                l.ws = null;
+                setTimeout(tell, 0);
                 return;
             }
-            es.onopen = () => state && state(true);
-            es.onerror = () => { state && state(false); if (es && es.readyState === 2)
-                setTimeout(() => { if (!document.hidden)
-                    open(); }, 4000); };
-            es.onmessage = e => { try {
-                const m = JSON.parse(e.data);
-                if (m.event && m.event !== 'message')
-                    return;
-                last = m.id;
-                fn(JSON.parse(m.message));
+            const w = l.ws;
+            w.binaryType = 'arraybuffer';
+            w.onopen = () => { w.send(pack(0x10, S('MQTT').concat([4, 2, 0, 45], S('kw' + Math.random().toString(36).slice(2, 14))))); l.ping = setInterval(() => { try {
+                w.send(new Uint8Array([0xC0, 0]));
             }
-            catch (_) { } };
+            catch (e) { } }, 25000); };
+            w.onmessage = e => {
+                const a = new Uint8Array(e.data);
+                for (let i = 0; i < a.length; i++)
+                    l.buf.push(a[i]);
+                for (;;) {
+                    let n = 0, m = 1, i = 1, d;
+                    do {
+                        d = l.buf[i++];
+                        if (d === undefined)
+                            return;
+                        n += (d & 127) * m;
+                        m *= 128;
+                    } while (d & 128);
+                    if (l.buf.length < i + n)
+                        return;
+                    const t = l.buf[0], b = l.buf.slice(i, i + n);
+                    l.buf = l.buf.slice(i + n);
+                    got(l, t, b);
+                }
+            };
+            w.onclose = again;
         };
-        open();
-        const back = () => { if (!document.hidden && Date.now() - opened > 1500)
-            open(); };
+        links.forEach(open);
+        const back = () => { if (!document.hidden)
+            links.forEach(l => { if (Date.now() - l.born > 1500)
+                open(l); }); };
         document.addEventListener('visibilitychange', back);
         addEventListener('pageshow', back);
         addEventListener('online', back);
+        return (o, cb) => {
+            const m = { k: o.k, text: JSON.stringify(o), cb, ok: false };
+            links.forEach(l => { l.out = m; push(l); });
+            if (cb)
+                setTimeout(() => { if (!m.ok)
+                    cb(false); }, 10000);
+        };
     }
+    const when = at => +String(at).split('-')[0] || 0;
     const $ = i => document.getElementById(i), cv = $('cv'), g = cv.getContext('2d');
     const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
     const rnd = i => { const x = Math.sin(i * 127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
@@ -169,14 +243,20 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         localStorage.setItem(KEY, JSON.stringify({ best, mute, goal, done }));
     }
     catch (e) { } };
-    relay(m => {
-        if (m.k !== 'set' || m.at === done)
+    const post = relay('set', m => {
+        if (m.k !== 'set')
             return;
+        if (when(m.at) < when(done))
+            return;
+        if (m.at === done) {
+            post({ k: 'got', at: done });
+            return;
+        }
         goal = Math.max(0, Math.min(9999, m.n | 0));
         done = m.at;
         keep();
         clearTimeout(ackT);
-        ackT = setTimeout(() => post({ k: 'got', at: done }), 150);
+        ackT = setTimeout(() => post({ k: 'got', at: done }), 100);
     });
     var ackT;
     /* ---- 音 ---- */
