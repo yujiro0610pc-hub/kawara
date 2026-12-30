@@ -10,22 +10,13 @@ main{max-width:420px;margin:0 auto}h1{font-size:32px;line-height:1.2;margin:0 0 
 #num{display:block;width:100%;height:96px;margin:8px 0 16px;padding:0 16px;border:3px solid #2a1210;border-radius:14px;background:#fff;color:#c22f18;font:700 56px/1 "Hiragino Sans",sans-serif;text-align:center;-webkit-appearance:none}
 button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid #2a1210;border-radius:12px;background:#fff;color:#2a1210;font:700 18px "Hiragino Sans",sans-serif}
 #go{background:#ffc83d;min-height:68px;font-size:24px}button:active{opacity:.7}:focus{outline:3px solid #c22f18;outline-offset:2px}
-#stat{min-height:1.6em;margin:4px 0 12px}h2{font-size:24px;margin:28px 0 12px;padding-top:24px;border-top:3px solid #2a1210}
-.row{display:flex;align-items:center}#gift{flex:1;min-width:0;height:60px;margin:8px 0 14px;padding:0 14px;border:3px solid #2a1210;border-radius:12px;background:#fff;color:#2a1210;font:700 20px "Hiragino Sans",sans-serif;-webkit-appearance:none}#gift::-webkit-search-cancel-button{display:none}
-#pic{width:60px;text-align:center;font-size:38px;line-height:1}#ggo{background:#ffc83d}
-#quick{display:grid;grid-template-columns:1fr 1fr 1fr;grid-gap:10px;margin-bottom:16px}#quick button{margin:0;padding:6px 2px;font-size:15px;min-height:52px}#gstat{min-height:1.6em;margin:0 0 12px}small{font-size:14px;font-weight:400}
+#stat{min-height:3.2em;margin:4px 0 12px}small{font-size:14px;font-weight:400}
 </style></head><body><main>
 <h1>枚数リモコン</h1>
 <form id="f"><label for="num">次に割る枚数</label><input id="num" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
 <button id="go" type="submit">送る</button><button id="clear" type="button">指定をやめる</button></form>
 <p id="stat" aria-live="polite">つないでいます…</p>
 <small>1回割るごとに使い切ります。次も指定するときは、もう一度送ってください。<br>ぴったり60%、1枚ずれ30%、2枚ずれ5%、手の勢い5%。</small>
-<h2>ギフトを降らせる</h2>
-<form id="g"><label for="gift">ギフトか絵文字</label><div class="row"><input id="gift" type="search" name="gift-search" maxlength="30" autocomplete="off" placeholder="例:ローズ"><span id="pic" aria-hidden="true"></span></div>
-<button id="ggo" type="submit">降らせる</button></form>
-<div id="quick"></div>
-<p id="gstat" aria-live="polite"></p>
-<small>一覧にない名前は🎁が降ります。</small>
 </main>
 <script>
 "use strict";
@@ -44,34 +35,31 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
                 d |= 128;
             h.push(d);
         } while (n); return new Uint8Array(h.concat(b)); };
-        const links = HUBS.map(url => ({ url, ws: null, up: false, buf: [], id: 1, wait: {}, born: 0, t: 0, ping: 0, out: {} }));
+        const links = HUBS.map(url => ({ url, ws: null, up: false, buf: [], id: 1, out: null, wait: {}, born: 0, t: 0, ping: 0 }));
         const tell = () => state && state(links.some(l => l.up));
         const push = l => {
-            if (!l.up)
+            if (!l.up || !l.out)
                 return;
-            Object.keys(l.out).forEach(k => {
-                const o = l.out[k], id = l.id = l.id % 60000 + 1;
-                l.wait[id] = o;
-                // live の知らせ(ギフト)は中継に残さず、その場にいる相手だけに届ける
-                try {
-                    l.ws.send(pack(o.live ? 0x32 : 0x33, S(TOPIC + '/' + o.k).concat([id >> 8, id & 255], U(o.text))));
-                }
-                catch (e) { }
-            });
+            const id = l.id = l.id % 60000 + 1, o = l.out;
+            l.wait[id] = o;
+            try {
+                l.ws.send(pack(0x33, S(TOPIC + '/' + o.k).concat([id >> 8, id & 255], U(o.text))));
+            }
+            catch (e) { }
         };
         const got = (l, t, b) => {
             const k = t >> 4;
             if (k === 2 && b[1] === 0) {
                 l.up = true;
-                l.ws.send(pack(0x82, listen.reduce((a, k) => a.concat(S(TOPIC + '/' + k), [0]), [0, 1])));
+                l.ws.send(pack(0x82, [0, 1].concat(S(TOPIC + '/' + listen), [0])));
                 tell();
                 push(l);
             }
             else if (k === 4) {
                 const o = l.wait[b[0] * 256 + b[1]];
                 if (o) {
-                    if (l.out[o.k] === o)
-                        delete l.out[o.k];
+                    if (l.out === o)
+                        l.out = null;
                     if (o.cb && !o.ok) {
                         o.ok = true;
                         o.cb(true);
@@ -150,12 +138,9 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
         document.addEventListener('visibilitychange', back);
         addEventListener('pageshow', back);
         addEventListener('online', back);
-        return (o, cb, live) => {
-            const m = { k: o.k, live: !!live, text: JSON.stringify(o), cb, ok: false };
-            links.forEach(l => { l.out[m.k] = m; push(l); });
-            if (live)
-                setTimeout(() => links.forEach(l => { if (l.out[m.k] === m)
-                    delete l.out[m.k]; }), 9000);
+        return (o, cb) => {
+            const m = { k: o.k, text: JSON.stringify(o), cb, ok: false };
+            links.forEach(l => { l.out = m; push(l); });
             if (cb)
                 setTimeout(() => { if (!m.ok)
                     cb(false); }, 10000);
@@ -165,14 +150,7 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
     const $ = i => document.getElementById(i), num = $('num'), st = m => { $('stat').textContent = m; };
     let mine = '', n = 0, wait = 0, used = false;
     const label = v => v ? v + '枚' : '指定なし';
-    const post = relay(['got', 'fell'], m => {
-        if (m.k === 'fell') {
-            if (m.at === gid) {
-                clearTimeout(gw);
-                gs(gname + 'が降りました。');
-            }
-            return;
-        }
+    const post = relay('got', m => {
         if (!mine || m.at !== mine || used)
             return;
         clearTimeout(wait);
@@ -185,7 +163,7 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
         else
             st('ゲームの端末に届きました(' + label(n) + ')。');
     }, ok => { if (!mine)
-        st(ok ? 'つながりました。枚数を入れて送ってください。' : navigator.onLine === false ? 'ネットにつながっていません。送るにはネットが必要です。' : 'つないでいます…'); });
+        st(ok ? 'つながりました。枚数を入れて送ってください。' : 'つないでいます…'); });
     function send(v) {
         used = false;
         n = v;
@@ -214,73 +192,6 @@ button{display:block;width:100%;min-height:56px;margin:0 0 14px;border:3px solid
         return;
     } num.blur(); send(v); });
     $('clear').addEventListener('click', () => { num.value = ''; send(0); });
-    /* ギフト名 → 降らせる絵文字。足したいときは '名前 別名':'絵文字' を1行加える */
-    const GIFTS = {
-        'ローズ バラ 薔薇 rose rosa': '🌹', 'ハート heart ハートミー heartme フィンガーハート fingerheart ハンドハート handheart loveyou ラブ': '💖', '拍手 clap': '👏',
-        'ドーナツ doughnut donut': '🍩', 'アイス アイスクリーム icecream': '🍦', '香水 perfume': '🧴', '折り鶴 ペーパークレーン papercrane 鶴': '🕊️', '帽子 キャップ cap hat': '🧢', 'サングラス sunglasses': '😎',
-        'コーギー corgi 犬 いぬ dog': '🐶', '猫 ねこ cat kitten': '🐱', 'パンダ panda': '🐼', 'うさぎ rabbit bunny': '🐰', 'くま テディベア bear teddy': '🧸', '白鳥 スワン swan': '🦢',
-        '銀河 ギャラクシー galaxy': '🌌', '花火 fireworks': '🎆', '紙吹雪 confetti': '🎉', 'クジラ 鯨 whale': '🐳', 'ライオン lion': '🦁', 'ユニバース 宇宙 universe 惑星 プラネット planet': '🪐',
-        'ロケット rocket': '🚀', 'インターステラー interstellar ufo': '🛸', '城 キャッスル castle': '🏰', '飛行機 ジェット jet airplane plane': '✈️', '車 スポーツカー car': '🏎️', 'ユニコーン unicorn': '🦄',
-        'ドラゴン 龍 竜 dragon': '🐉', '鳳凰 フェニックス phoenix 火 炎 fire': '🔥', '王冠 クラウン crown': '👑', 'ダイヤ ダイヤモンド diamond gem': '💎', 'お金 マネーガン money cash': '💸', 'コイン coin': '🪙',
-        '花束 ブーケ bouquet': '💐', '花 flower': '🌸', 'ひまわり sunflower': '🌻', 'ケーキ cake': '🎂', 'プレゼント ギフトボックス giftbox present': '🎁', '星 スター star': '⭐', 'コーヒー coffee': '☕',
-        'マイク mic': '🎤', '音符 tiktok ミュージック music': '🎵', 'ゲーム gg ゲームパッド game': '🎮', 'サッカー football soccer': '⚽', '風船 バルーン balloon': '🎈', '雪だるま snowman': '⛄', 'サンタ santa': '🎅',
-        'ツリー クリスマスツリー christmastree': '🎄', 'トロフィー trophy': '🏆', 'ロボット robot': '🤖', '虎 トラ タイガー tiger': '🐯', '蝶 バタフライ butterfly': '🦋', 'いちご strawberry': '🍓', 'ピザ pizza': '🍕', 'ビール beer': '🍺'
-    };
-    const plain = s => s.toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/[\s・ー\-_'’!！&]/g, '');
-    const dict = [];
-    Object.keys(GIFTS).forEach(k => k.split(' ').forEach(w => dict.push([plain(w), GIFTS[k]])));
-    dict.sort((a, b) => b[0].length - a[0].length);
-    function find(s) {
-        const own = s.match(/(?:[\u2600-\u27bf\u2b50]|[\ud83c-\ud83e][\udc00-\udfff])\ufe0f?/);
-        if (own)
-            return own[0];
-        const p = plain(s);
-        if (!p)
-            return '';
-        for (const d of dict)
-            if (d[0] === p)
-                return d[1];
-        for (const d of dict)
-            if ((/^[a-z]+$/.test(d[0]) ? d[0].length > 3 : d[0].length > 1) && p.indexOf(d[0]) >= 0)
-                return d[1];
-        return '';
-    }
-    const gift = $('gift'), gs = m => { $('gstat').textContent = m; };
-    let gid = '', gname = '', gw = 0;
-    function give(name) {
-        const e = find(name) || '🎁';
-        gname = name;
-        gid = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-        const id = gid;
-        gs('送っています…');
-        clearTimeout(gw);
-        post({ k: 'gift', e: e, at: id }, null, true);
-        gw = setTimeout(() => { if (id === gid)
-            gs('降ったか確かめられません。ゲームの端末でゲームを開いてから、もう一度送ってください。'); }, 7000);
-    }
-    gift.addEventListener('input', () => { const v = gift.value.trim(); $('pic').textContent = v ? find(v) || '🎁' : ''; });
-    $('g').addEventListener('submit', e => { e.preventDefault(); const v = gift.value.trim(); if (!v) {
-        gs('ギフト名を入れてください。');
-        gift.focus();
-        return;
-    } gift.blur(); give(v); });
-    ['ローズ', 'ハート', 'ドーナツ', 'クジラ', 'ライオン', '銀河'].forEach(n => { const b = document.createElement('button'); b.type = 'button'; b.textContent = find(n) + ' ' + n; b.addEventListener('click', () => give(n)); $('quick').appendChild(b); });
-    /* ネットや置き場所がなくなっても開けるように、この端末へ保存する */
-    try {
-        if (navigator.storage && navigator.storage.persist)
-            navigator.storage.persist().catch(() => { });
-    }
-    catch (e) { }
-    if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
-        try {
-            navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(g => setTimeout(() => {
-                const f = performance.getEntriesByType('resource').map(x => x.name).filter(n => n.indexOf('https://fonts.') === 0);
-                if (g.active)
-                    g.active.postMessage({ fonts: f });
-            }, 4000)).catch(() => { });
-        }
-        catch (e) { }
-    }
 })();
 </script>
 </body></html>
