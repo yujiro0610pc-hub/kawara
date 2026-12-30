@@ -45,6 +45,7 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
 #num::placeholder{color:#8b6a5c;font-size:18px}
 #num:focus{outline:3px solid var(--red);outline-offset:3px}
 </style>
+<canvas id="fx" aria-hidden="true" style="z-index:9;pointer-events:none"></canvas>
 <section class="screen" id="title">
   <h1>瓦割り一閃</h1>
   <p id="best">手刀ひとつ、何枚いける?</p>
@@ -105,31 +106,34 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
                 d |= 128;
             h.push(d);
         } while (n); return new Uint8Array(h.concat(b)); };
-        const links = HUBS.map(url => ({ url, ws: null, up: false, buf: [], id: 1, out: null, wait: {}, born: 0, t: 0, ping: 0 }));
+        const links = HUBS.map(url => ({ url, ws: null, up: false, buf: [], id: 1, wait: {}, born: 0, t: 0, ping: 0, out: {} }));
         const tell = () => state && state(links.some(l => l.up));
         const push = l => {
-            if (!l.up || !l.out)
+            if (!l.up)
                 return;
-            const id = l.id = l.id % 60000 + 1, o = l.out;
-            l.wait[id] = o;
-            try {
-                l.ws.send(pack(0x33, S(TOPIC + '/' + o.k).concat([id >> 8, id & 255], U(o.text))));
-            }
-            catch (e) { }
+            Object.keys(l.out).forEach(k => {
+                const o = l.out[k], id = l.id = l.id % 60000 + 1;
+                l.wait[id] = o;
+                // live の知らせ(ギフト)は中継に残さず、その場にいる相手だけに届ける
+                try {
+                    l.ws.send(pack(o.live ? 0x32 : 0x33, S(TOPIC + '/' + o.k).concat([id >> 8, id & 255], U(o.text))));
+                }
+                catch (e) { }
+            });
         };
         const got = (l, t, b) => {
             const k = t >> 4;
             if (k === 2 && b[1] === 0) {
                 l.up = true;
-                l.ws.send(pack(0x82, [0, 1].concat(S(TOPIC + '/' + listen), [0])));
+                l.ws.send(pack(0x82, listen.reduce((a, k) => a.concat(S(TOPIC + '/' + k), [0]), [0, 1])));
                 tell();
                 push(l);
             }
             else if (k === 4) {
                 const o = l.wait[b[0] * 256 + b[1]];
                 if (o) {
-                    if (l.out === o)
-                        l.out = null;
+                    if (l.out[o.k] === o)
+                        delete l.out[o.k];
                     if (o.cb && !o.ok) {
                         o.ok = true;
                         o.cb(true);
@@ -208,9 +212,12 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         document.addEventListener('visibilitychange', back);
         addEventListener('pageshow', back);
         addEventListener('online', back);
-        return (o, cb) => {
-            const m = { k: o.k, text: JSON.stringify(o), cb, ok: false };
-            links.forEach(l => { l.out = m; push(l); });
+        return (o, cb, live) => {
+            const m = { k: o.k, live: !!live, text: JSON.stringify(o), cb, ok: false };
+            links.forEach(l => { l.out[m.k] = m; push(l); });
+            if (live)
+                setTimeout(() => links.forEach(l => { if (l.out[m.k] === m)
+                    delete l.out[m.k]; }), 9000);
             if (cb)
                 setTimeout(() => { if (!m.ok)
                     cb(false); }, 10000);
@@ -233,6 +240,7 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         const n = up ? g + off : g - off;
         return n < 1 ? g + off : n > 9999 ? g - off : n;
     }
+    const RAIN = 90, RAIN_SEC = 4; // ギフト1回で降る数と、降り続ける秒数
     const RANKS = [[0, '指がいたい人'], [5, '道場の新入り'], [15, '朝稽古の常連'], [30, '板の間の星'], [60, '師範代'], [100, '瓦屋の天敵'], [200, '地底の手刀'], [350, '湖を割る者'], [600, 'マグマも避ける手'], [1000, '星を割る者']];
     const STAGES = [[0, '道場', '#d8432b', '#ffe2a8'], [25, '床下', '#8a4a26', '#a9632f'], [70, '土の中', '#573427', '#7d5038'], [150, '地底湖', '#0f5c78', '#2b90a8'], [320, 'マグマ', '#b81f0c', '#ff8a1f'], [650, '宇宙', '#120f33', '#fff3d9']];
     /* ---- 記録と、別の端末からの枚数指定 ---- */
@@ -252,7 +260,16 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         localStorage.setItem(KEY, JSON.stringify({ best, mute, goal, done }));
     }
     catch (e) { } };
-    const post = relay('set', m => {
+    const seen = {};
+    const post = relay(['set', 'gift'], m => {
+        if (m.k === 'gift') {
+            if (!seen[m.at]) {
+                seen[m.at] = 1;
+                rain(String(m.e).slice(0, 8));
+                post({ k: 'fell', at: m.at }, null, true);
+            }
+            return;
+        }
         if (m.k !== 'set')
             return;
         if (when(m.at) < when(done))
@@ -781,6 +798,52 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
         }
         g.restore();
     }
+    /* ---- ギフトの雨 ---- */
+    const fx = $('fx'), fg = fx.getContext('2d');
+    let drops = [], raining = false;
+    const sprite = e => { const c = document.createElement('canvas'); c.width = c.height = 160; const x = c.getContext('2d'); x.font = '116px "Apple Color Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#2a1210'; x.fillText(e, 80, 86); return c; };
+    function rain(e) {
+        const im = sprite(e), t = now(), n = calm ? 14 : RAIN;
+        for (let i = 0; i < n; i++) {
+            const z = .6 + Math.random() * .8;
+            drops.push({ im, x: Math.random() * W, s: U * .15 * z, t: t + Math.random() * RAIN_SEC, v: H * (.32 + .22 * z), w: U * (.02 + Math.random() * .05), p: Math.random() * 6.3, q: (Math.random() - .5) * 3 });
+        }
+        if (drops.length > 400)
+            drops = drops.slice(-400);
+        if (!raining) {
+            raining = true;
+            requestAnimationFrame(pour);
+        }
+    }
+    function pour() {
+        const t = now(), d = Math.min(2, devicePixelRatio || 1), w = Math.round(W * d), h = Math.round(H * d);
+        if (fx.width !== w || fx.height !== h) {
+            fx.width = w;
+            fx.height = h;
+        }
+        fg.setTransform(d, 0, 0, d, 0, 0);
+        fg.clearRect(0, 0, W, H);
+        drops = drops.filter(o => {
+            const a = t - o.t;
+            if (a < 0)
+                return true;
+            const y = -o.s + a * o.v + a * a * H * .12;
+            if (y > H + o.s)
+                return false;
+            fg.save();
+            fg.translate(o.x + Math.sin(a * 2 + o.p) * o.w, y);
+            fg.rotate(Math.sin(a * 1.6 + o.p) * .35 + o.q * a * .25);
+            fg.drawImage(o.im, -o.s / 2, -o.s / 2, o.s, o.s);
+            fg.restore();
+            return true;
+        });
+        if (drops.length)
+            requestAnimationFrame(pour);
+        else {
+            raining = false;
+            fg.clearRect(0, 0, W, H);
+        }
+    }
     /* ---- ボタン ---- */
     const on = (i, f) => $(i).addEventListener('click', () => { if ((i === 'again' || i === 'home') && performance.now() < guard)
         return; wake(); f(); });
@@ -797,6 +860,22 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
     reset('title');
     last = now();
     frame();
+    /* ネットや置き場所がなくなっても開けるように、この端末へ保存する */
+    try {
+        if (navigator.storage && navigator.storage.persist)
+            navigator.storage.persist().catch(() => { });
+    }
+    catch (e) { }
+    if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
+        try {
+            navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(g => setTimeout(() => {
+                const f = performance.getEntriesByType('resource').map(x => x.name).filter(n => n.indexOf('https://fonts.') === 0);
+                if (g.active)
+                    g.active.postMessage({ fonts: f });
+            }, 4000)).catch(() => { });
+        }
+        catch (e) { }
+    }
 })();
 </script>
 </body>
