@@ -797,6 +797,22 @@ button.go{background:var(--gold);font-size:24px;min-height:64px}
     reset('title');
     last = now();
     frame();
+    /* ネットや置き場所がなくなっても開けるように、この端末へ保存する */
+    try {
+        if (navigator.storage && navigator.storage.persist)
+            navigator.storage.persist().catch(() => { });
+    }
+    catch (e) { }
+    if ('serviceWorker' in navigator && /^http/.test(location.protocol)) {
+        try {
+            navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(g => setTimeout(() => {
+                const f = performance.getEntriesByType('resource').map(x => x.name).filter(n => n.indexOf('https://fonts.') === 0);
+                if (g.active)
+                    g.active.postMessage({ fonts: f });
+            }, 4000)).catch(() => { });
+        }
+        catch (e) { }
+    }
 })();
 </script>
 </body>
